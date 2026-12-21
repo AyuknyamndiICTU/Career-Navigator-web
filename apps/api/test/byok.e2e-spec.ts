@@ -26,7 +26,7 @@ import {
 
 const USER = 'byok-user';
 const OTHER_USER = 'someone-else';
-const OWN_KEY = 'sk-or-v1-supersecretvalue-9876';
+const FAKE_OPENROUTER_KEY = 'test-openrouter-key-not-real-9876';
 const OPENROUTER = 'https://openrouter.ai/api/v1';
 
 /** In-memory stand-in for the Prisma models the BYOK flow touches. */
@@ -156,11 +156,12 @@ describe('Bring your own AI key (Phase 12.14-12.24)', () => {
 
   const http = () => request(app.getHttpServer());
 
-  /** Provider fakes: OpenRouter accepts only OWN_KEY; Gemini is the platform fallback. */
+  /** Provider fakes: OpenRouter accepts only the fake test key; Gemini is the
+   * platform fallback. */
   function providers(overrides: { ownChat?: () => Response } = {}) {
     return mockFetch(({ url, headers }) => {
       if (url.startsWith(OPENROUTER)) {
-        if (headers.get('authorization') !== `Bearer ${OWN_KEY}`)
+        if (headers.get('authorization') !== `Bearer ${FAKE_OPENROUTER_KEY}`)
           return failure(401, 'bad key');
         if (url.endsWith('/models')) {
           return json({
@@ -199,7 +200,7 @@ describe('Bring your own AI key (Phase 12.14-12.24)', () => {
       .set('authorization', auth())
       .send({
         provider: 'OPENROUTER',
-        apiKey: OWN_KEY,
+        apiKey: FAKE_OPENROUTER_KEY,
         label: 'My OpenRouter',
         tier: 'PAID',
         ...body,
@@ -281,7 +282,7 @@ describe('Bring your own AI key (Phase 12.14-12.24)', () => {
 
     const stored = prisma.credentials[0];
     expect(stored.ciphertext).toBeDefined();
-    expect(JSON.stringify(stored)).not.toContain(OWN_KEY);
+    expect(JSON.stringify(stored)).not.toContain(FAKE_OPENROUTER_KEY);
 
     const list = await http()
       .get('/ai/credentials')
@@ -289,16 +290,18 @@ describe('Bring your own AI key (Phase 12.14-12.24)', () => {
       .expect(200);
     for (const body of [res.body, list.body]) {
       const text = JSON.stringify(body);
-      expect(text).not.toContain(OWN_KEY);
+      expect(text).not.toContain(FAKE_OPENROUTER_KEY);
       expect(text).not.toContain('ciphertext');
     }
-    expect(output).not.toContain(OWN_KEY);
+    expect(output).not.toContain(FAKE_OPENROUTER_KEY);
     expect(output).toContain('credential.create');
   });
 
   it('rejects a key the provider refuses', async () => {
     providers();
-    const res = await addKey({ apiKey: 'sk-or-v1-wrong-key-0000' }).expect(400);
+    const res = await addKey({ apiKey: 'test-invalid-openrouter-key' }).expect(
+      400,
+    );
     expect(res.body.message).toMatch(/rejected this key/);
     expect(prisma.credentials).toHaveLength(0);
   });
@@ -349,7 +352,9 @@ describe('Bring your own AI key (Phase 12.14-12.24)', () => {
     const chatCall = calls.find(
       (c) => c.url === `${OPENROUTER}/chat/completions`,
     )!;
-    expect(chatCall.headers.get('authorization')).toBe(`Bearer ${OWN_KEY}`);
+    expect(chatCall.headers.get('authorization')).toBe(
+      `Bearer ${FAKE_OPENROUTER_KEY}`,
+    );
     expect(chatCall.body.usage).toEqual({ include: true });
   });
 
